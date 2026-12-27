@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Paso a paso para desplegar el Tablero Kanban en una EC2 de AWS con Docker Compose y MobaXterm.">
+<title>Desplegar el Kanban en AWS · Paso a paso</title>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Mismo sistema visual que la guía de PostgreSQL en Docker (clase 07): columna de lectura, índice lateral fijo, capturas protagonistas. */
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --ink:#14161a; --muted:#5a616c; --line:#dde0e6;
+  --accent:#5b2fd6; --accent-ink:#ffffff; --code:#eceef2; --ok:#1a7f4b; --warn:#9a5b00; --warn-bg:#fff4dd;
+  --term-bg:#0f141b; --term-ink:#d6dde6; --term-dim:#7d8896; --term-ok:#4ad08a; --term-cmd:#c4b5fd;
+  --font-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --font-body:"Instrument Sans","Segoe UI",system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1115; --surface:#171a20; --ink:#eceef2; --muted:#9aa1ac; --line:#2a2e37;
+  --accent:#a78bfa; --accent-ink:#14161a; --code:#1f232b; --ok:#4ad08a; --warn:#f0b24a; --warn-bg:#2a2214; --term-bg:#0a0d12; color-scheme:dark}}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+img{max-width:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:17px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 64px}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto}
+header.top{padding-block:56px 36px;border-bottom:1px solid var(--line)}
+.eyebrow{font-family:var(--font-mono);font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+h1{font-family:var(--font-display);font-weight:700;font-size:clamp(34px,6vw,58px);line-height:1.04;letter-spacing:-.02em;margin:0 0 18px;text-wrap:balance;max-width:18ch}
+.lede{font-size:19px;color:var(--muted);max-width:60ch;margin:0 0 24px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--muted);margin:0;padding:0;list-style:none}
+.meta b{color:var(--ink);font-weight:600}
+
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:40px;padding-top:36px}
+nav.toc{font-size:14px}
+nav.toc h2{font-family:var(--font-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:500}
+nav.toc ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+nav.toc a{display:block;padding:6px 10px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:var(--ink);background:var(--surface)}
+nav.toc a:hover{border-color:var(--accent)}
+@media (min-width:960px){
+  .layout{grid-template-columns:220px minmax(0,1fr);gap:56px}
+  nav.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow-y:auto}
+  nav.toc ol{flex-direction:column;gap:2px}
+  nav.toc a{border:0;background:none;padding:5px 0;color:var(--muted)}
+  nav.toc a:hover{color:var(--accent)}
+}
+
+main{min-width:0;max-width:760px}
+h2{font-family:var(--font-display);font-weight:700;font-size:clamp(24px,3.4vw,32px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h3{font-family:var(--font-display);font-size:19px;margin:28px 0 8px}
+p{margin:0 0 14px}
+code{font-family:var(--font-mono);font-size:.88em;background:var(--code);padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}
+pre{font-family:var(--font-mono);font-size:14px;background:var(--code);padding:14px 76px 14px 16px;border-radius:8px;overflow-x:auto;margin:0 0 16px;position:relative}
+pre code{background:none;padding:0;overflow-wrap:normal}
+pre .lbl{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.copy{position:absolute;top:8px;right:8px;font:500 12px var(--font-body);border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:4px 9px;cursor:pointer}
+
+/* Salida real de la terminal */
+.term{background:var(--term-bg);color:var(--term-ink);border-radius:10px;margin:16px 0 8px;overflow:hidden;border:1px solid #1f2630}
+.term .bar{display:flex;gap:6px;align-items:center;padding:8px 12px;background:#161c25;font:500 12px var(--font-mono);color:var(--term-dim)}
+.term .bar i{width:10px;height:10px;border-radius:50%;background:#3a4452;display:inline-block}
+.term .bar span{margin-left:8px}
+.term pre{background:none;color:inherit;margin:0;padding:12px 16px;font-size:13px;line-height:1.55}
+.term .c{color:var(--term-cmd)} .term .d{color:var(--term-dim)} .term .g{color:var(--term-ok)}
+.termcap{font-size:14px;color:var(--muted);margin:0 0 16px}
+
+section.block{padding-block:40px;border-top:1px solid var(--line)}
+section.block:first-of-type{border-top:0;padding-top:8px}
+.step-h{display:flex;gap:14px;align-items:baseline}
+.n{flex:none;font-family:var(--font-mono);font-weight:500;font-size:14px;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:3px 9px;transform:translateY(-3px)}
+ul.l,ol.l{padding-left:22px;margin:0 0 16px}
+ul.l li,ol.l li{margin-bottom:6px}
+
+figure{margin:20px 0 8px}
+figure button{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:zoom-in;overflow:hidden}
+figure img{display:block;width:100%;height:auto}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px}
+
+.note{border-left:3px solid var(--accent);background:var(--surface);padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0;font-size:16px}
+.note.warn{border-color:var(--warn);background:var(--warn-bg)}
+.note strong:first-child{display:block;font-family:var(--font-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:2px}
+.verif{border:1px solid var(--ok);border-radius:10px;padding:12px 16px;margin:16px 0;background:var(--surface)}
+.verif > b{display:block;color:var(--ok);margin-bottom:4px}
+
+table{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 16px}
+.tw{overflow-x:auto}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--font-mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500}
+td:first-child{font-weight:600}
+
+details{border:1px solid var(--line);border-radius:10px;background:var(--surface);margin-bottom:10px}
+summary{cursor:pointer;padding:14px 16px;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::after{content:"+";font-family:var(--font-mono);color:var(--accent)}
+details[open] summary::after{content:"\2212"}
+details .in{padding:0 16px 8px}
+
+.check{list-style:none;padding:0;margin:0 0 16px}
+.check li{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.check li::before{content:"\2713";color:var(--ok);font-weight:700}
+
+dialog.zoom{border:0;padding:0;background:transparent;max-width:96vw;max-height:94vh}
+dialog.zoom::backdrop{background:rgba(0,0,0,.78)}
+dialog.zoom img{display:block;max-width:96vw;max-height:94vh;border-radius:8px;cursor:zoom-out}
+footer{padding-top:32px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+
+.part{margin:88px 0 16px;padding:34px 30px;background:var(--accent);color:var(--accent-ink);border-radius:14px}
+.part .pn{display:block;font-family:var(--font-mono);font-size:14px;letter-spacing:.14em;text-transform:uppercase;opacity:.85;margin-bottom:8px}
+.part h2.pt{font-family:var(--font-display);font-size:clamp(40px,8vw,68px);line-height:1;letter-spacing:-.02em;margin:0 0 10px;color:inherit}
+.part p{margin:0;font-size:18px;opacity:.92}
+.part + section.block{border-top:0;padding-top:28px}
+nav.toc li.grp{font-family:var(--font-mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:14px 0 2px;font-weight:500}
+@media (max-width:959px){nav.toc li.grp{flex-basis:100%;margin:6px 0 0}}
+
+/* Diagrama de la arquitectura */
+.arch{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:18px;margin:18px 0}
+.arch .ec2{border:1.5px dashed var(--accent);border-radius:10px;padding:14px;margin-top:10px}
+.arch .ec2 > small{display:block;font-family:var(--font-mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+.flow .box{border:1.5px solid var(--accent);border-radius:10px;background:var(--surface);padding:10px 14px;text-align:center;min-width:130px;font-size:15px}
+.flow .box small{display:block;color:var(--muted);font-size:12px}
+.flow .box.db{border-style:dashed}
+.flow .ar{color:var(--muted);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header class="top">
+  <p class="eyebrow">AWS EC2 · Docker Compose · Docker Hub · MobaXterm</p>
+  <h1>Desplegar el Kanban en AWS</h1>
+  <p class="lede">Paso a paso para la clase: crear una EC2, conectarse con MobaXterm y levantar el Tablero Kanban (Angular, Spring Boot y PostgreSQL) desde las imágenes publicadas en Docker Hub.</p>
+  <ul class="meta">
+    <li><b>Región:</b> <code>us-east-2</code> (Ohio)</li>
+    <li><b>Servidor:</b> <code>t3.micro</code>, Ubuntu 24.04</li>
+    <li><b>Imágenes:</b> <code>crbarrales/kanban-*:1.0</code></li>
+    <li><b>Costo:</b> se descuenta de los créditos del plan gratis</li>
+  </ul>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="Índice">
+  <h2>En esta guía</h2>
+  <ol>
+    <li><a href="#antes">Antes de empezar</a></li>
+    <li class="grp">Parte 1 · La cuenta</li>
+    <li><a href="#p1">1. Alerta de gastos</a></li>
+    <li class="grp">Parte 2 · El servidor</li>
+    <li><a href="#p2">2. Abrir EC2</a></li>
+    <li><a href="#p3">3. Configurar la instancia</a></li>
+    <li><a href="#p4">4. Datos de usuario</a></li>
+    <li><a href="#p5">5. Lanzar y copiar la IP</a></li>
+    <li class="grp">Parte 3 · El despliegue</li>
+    <li><a href="#p6">6. Conectar con MobaXterm</a></li>
+    <li><a href="#p7">7. Subir los archivos</a></li>
+    <li><a href="#p8">8. Crear el .env</a></li>
+    <li><a href="#p9">9. Levantar el Kanban</a></li>
+    <li class="grp">Parte 4 · Cierre</li>
+    <li><a href="#p10">10. Eliminar todo</a></li>
+    <li><a href="#problemas">Problemas comunes</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section class="block" id="antes">
+  <h2>Antes de empezar</h2>
+  <p>Las imágenes ya están en Docker Hub, así que el servidor no compila nada: <strong>solo las descarga y las ejecuta</strong>.</p>
+  <div class="arch">
+    <div class="flow">
+      <div class="box"><b>Tu PC</b><small>docker build + push</small></div><span class="ar">sube ➜</span>
+      <div class="box"><b>Docker Hub</b><small>kanban-frontend:1.0</small><small>kanban-backend:1.0</small></div><span class="ar">descarga ➜</span>
+      <div class="box"><b>EC2</b><small>docker compose up</small></div>
+    </div>
+    <div class="ec2"><small>Dentro de la EC2 · solo el puerto 80 se abre a Internet</small>
+      <div class="flow">
+        <div class="box"><b>frontend</b><small>nginx · Angular · :80</small></div><span class="ar">/api ➜</span>
+        <div class="box"><b>backend</b><small>Spring Boot :8083</small></div><span class="ar">➜</span>
+        <div class="box db"><b>db</b><small>PostgreSQL :5432</small></div>
+      </div>
+    </div>
+  </div>
+  <ul class="check">
+    <li><span><b>Cuenta de AWS</b> en el plan gratuito (el registro pide tarjeta).</span></li>
+    <li><span><b>MobaXterm</b> instalado.</span></li>
+    <li><span><b>Dos archivos:</b> <code>docker-compose.yml</code> y <code>.env.example</code>, de la carpeta <code>kanban-deploy</code> (están copiados en el paso 7).</span></li>
+  </ul>
+  <div class="note"><strong>Sobre el costo</strong>Las cuentas creadas desde el 15 de julio de 2025 reciben créditos (US$100, ampliables a US$200) y el plan gratis dura 6 meses o hasta agotarlos. No pases a un plan de pago.</div>
+  <div class="note warn"><strong>Datos tapados</strong>En las capturas se ocultaron la cuenta y las direcciones IP. Donde veas <code>IP-PUBLICA</code>, usa la IP de <b>tu</b> instancia.</div>
+</section>
+
+<div class="part"><span class="pn">Parte 1</span><h2 class="pt">La cuenta</h2><p>Un aviso por correo antes de crear nada.</p></div>
+
+<section class="block" id="p1">
+  <div class="step-h"><span class="n">1</span><h2>Alerta de gastos</h2></div>
+  <ol>
+    <li>En la barra <strong>Buscar</strong> escribe <code>Budgets</code> y entra a <strong>Presupuestos</strong>.</li>
+    <li><strong>Crear presupuesto</strong> → <strong>Uso de una plantilla</strong> → <strong>Presupuesto de gasto cero</strong>.</li>
+    <li>Escribe tu correo y créalo.</li>
+  </ol>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:01-presupuesto-plantilla.png}}" alt="Plantilla de presupuesto de gasto cero" loading="lazy"></button><figcaption>Plantilla <b>Presupuesto de gasto cero</b>.</figcaption></figure>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:02-presupuesto-creado.png}}" alt="Presupuesto creado correctamente" loading="lazy"></button><figcaption>Presupuesto creado. «ACEPTAR» significa que no se superó el límite.</figcaption></figure>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:03-creditos.png}}" alt="Créditos activos por 120 dólares" loading="lazy"></button><figcaption>Los US$120: 100 por abrir la cuenta y 20 por crear el presupuesto.</figcaption></figure>
+  <div class="note warn"><strong>Solo avisa</strong>El presupuesto no bloquea ni apaga nada. Al terminar, elimina la instancia (paso 10).</div>
+</section>
+
+<div class="part"><span class="pn">Parte 2</span><h2 class="pt">El servidor</h2><p>Una máquina virtual que nace con Docker instalado.</p></div>
+
+<section class="block" id="p2">
+  <div class="step-h"><span class="n">2</span><h2>Abrir EC2</h2></div>
+  <p>Busca <code>EC2</code>, comprueba que la región sea <strong>Ohio (us-east-2)</strong> y pulsa <strong>Lanzar la instancia</strong>.</p>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:04-ec2-panel.png}}" alt="Panel de EC2 en la región Ohio" loading="lazy"></button><figcaption>Panel de EC2. Lo que creas en una región no se ve desde otra.</figcaption></figure>
+</section>
+
+<section class="block" id="p3">
+  <div class="step-h"><span class="n">3</span><h2>Configurar la instancia</h2></div>
+  <div class="tw"><table>
+    <thead><tr><th>Campo</th><th>Qué poner</th></tr></thead>
+    <tbody>
+      <tr><td>Nombre</td><td><code>kanban-servidor</code></td></tr>
+      <tr><td>Sistema operativo</td><td><b>Ubuntu Server 24.04 LTS</b>, 64 bits (x86)</td></tr>
+      <tr><td>Tipo de instancia</td><td><code>t3.micro</code></td></tr>
+      <tr><td>Par de claves</td><td>Nuevo: <code>kanban-key</code>, RSA, <code>.pem</code></td></tr>
+      <tr><td>SSH desde</td><td><b>Mi IP</b></td></tr>
+      <tr><td>HTTP desde Internet</td><td><b>Marcado</b></td></tr>
+      <tr><td>HTTPS</td><td>Sin marcar</td></tr>
+      <tr><td>Almacenamiento</td><td><code>20</code> GiB, <code>gp3</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Sistema operativo: cambiar a Ubuntu</h3>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:05-ami-por-defecto.png}}" alt="Formulario con Amazon Linux seleccionado por defecto" loading="lazy"></button><figcaption><b>Así aparece por defecto:</b> Amazon Linux. Haz clic en <b>Ubuntu</b> y elige la 24.04 LTS. El script y los comandos de esta guía no sirven en Amazon Linux.</figcaption></figure>
+  <h3>Tipo de instancia</h3>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:06-tipo-instancia.png}}" alt="Tipo t3.micro apto para la capa gratuita" loading="lazy"></button><figcaption><code>t3.micro</code>: 1 GiB de memoria. No uses <code>t4g</code> (ARM): las imágenes son para x86.</figcaption></figure>
+  <h3>Par de claves</h3>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:07-par-de-claves.png}}" alt="Ventana Crear par de claves con RSA y formato pem" loading="lazy"></button><figcaption>RSA y <code>.pem</code>.</figcaption></figure>
+  <div class="note warn"><strong>La clave es secreta</strong>El <code>.pem</code> se descarga una sola vez. No lo pegues en chats ni correos y no lo guardes dentro de una carpeta con Git.</div>
+  <h3>Red</h3>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:08-red.png}}" alt="SSH desde Mi IP y HTTP desde Internet marcados" loading="lazy"></button><figcaption>SSH solo desde tu IP; HTTP abierto para que cualquiera vea la página. El aviso amarillo es esperable por HTTP.</figcaption></figure>
+  <div class="tw"><table>
+    <thead><tr><th>Puerto</th><th>Para qué</th><th>Quién entra</th></tr></thead>
+    <tbody>
+      <tr><td>22 (SSH)</td><td>Administrar el servidor</td><td>Solo tu conexión</td></tr>
+      <tr><td>80 (HTTP)</td><td>Ver el Kanban</td><td>Cualquiera</td></tr>
+    </tbody>
+  </table></div>
+  <p>Las reglas se pueden cambiar después, sin reiniciar: instancia → <strong>Seguridad</strong> → grupo → <strong>Editar reglas de entrada</strong>.</p>
+  <h3>Almacenamiento: subir de 8 a 20</h3>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:09-disco-antes.png}}" alt="Valores por defecto: SSH desde cualquier lugar y disco de 8 GiB" loading="lazy"></button><figcaption><b>Valores por defecto, que hay que cambiar:</b> SSH desde «Cualquier lugar» y disco de 8 GiB.</figcaption></figure>
+  <h3>Detalles avanzados: crédito en Estándar</h3>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:10-credito-estandar.png}}" alt="Especificación de crédito en Estándar" loading="lazy"></button><figcaption><b>Especificación de crédito → Estándar.</b> Viene en «Sin límite», que puede generar cargos extra de CPU. En Sistemas de archivos deja «Ninguno».</figcaption></figure>
+</section>
+
+<section class="block" id="p4">
+  <div class="step-h"><span class="n">4</span><h2>Datos de usuario</h2></div>
+  <p>Al final de <strong>Detalles avanzados</strong>, en <strong>Datos de usuario</strong>, pega este script. AWS lo ejecuta <strong>una sola vez</strong>, en el primer arranque.</p>
+  <pre><button class="copy" type="button">Copiar</button><code>#!/bin/bash
+apt-get update -y
+apt-get install -y docker.io docker-compose-v2
+usermod -aG docker ubuntu
+fallocate -l 2G /swapfile &amp;&amp; chmod 600 /swapfile &amp;&amp; mkswap /swapfile &amp;&amp; swapon /swapfile
+echo '/swapfile none swap sw 0 0' &gt;&gt; /etc/fstab</code></pre>
+  <div class="tw"><table>
+    <thead><tr><th>Línea</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td><code>#!/bin/bash</code></td><td>Indica que es un script de Linux. Va primero.</td></tr>
+      <tr><td><code>apt-get update</code></td><td>Actualiza la lista de programas.</td></tr>
+      <tr><td><code>apt-get install ...</code></td><td>Instala Docker y Compose.</td></tr>
+      <tr><td><code>usermod -aG docker ubuntu</code></td><td>Permite usar Docker sin <code>sudo</code>.</td></tr>
+      <tr><td><code>fallocate ... swapon</code></td><td>Crea 2 GB de memoria de respaldo en el disco.</td></tr>
+      <tr><td><code>echo ... fstab</code></td><td>Mantiene esa memoria después de reiniciar.</td></tr>
+    </tbody>
+  </table></div>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:11-datos-de-usuario.png}}" alt="Script pegado en Datos de usuario" loading="lazy"></button><figcaption>El script completo. Los subrayados rojos son del corrector del navegador.</figcaption></figure>
+</section>
+
+<section class="block" id="p5">
+  <div class="step-h"><span class="n">5</span><h2>Lanzar y copiar la IP</h2></div>
+  <p>Pulsa <strong>Lanzar instancia</strong> y haz clic en el identificador del mensaje verde.</p>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:12-lanzada.png}}" alt="Mensaje de lanzamiento correcto" loading="lazy"></button><figcaption>Lanzamiento correcto.</figcaption></figure>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:13-resumen-instancia.png}}" alt="Resumen de la instancia en ejecución" loading="lazy"></button><figcaption>Espera <b>En ejecución</b> y copia la <b>Dirección IPv4 pública</b>.</figcaption></figure>
+  <div class="note"><strong>Todavía no hay página</strong>Si abres la IP ahora no carga: falta levantar el Kanban. Espera 2 o 3 minutos a que termine el script.</div>
+</section>
+
+<div class="part"><span class="pn">Parte 3</span><h2 class="pt">El despliegue</h2><p>Conectarse, copiar dos archivos y un comando.</p></div>
+
+<section class="block" id="p6">
+  <div class="step-h"><span class="n">6</span><h2>Conectar con MobaXterm</h2></div>
+  <ol>
+    <li><strong>Session</strong> → <strong>SSH</strong>.</li>
+    <li><strong>Remote host:</strong> tu IP pública. <strong>Username:</strong> <code>ubuntu</code>. <strong>Port:</strong> <code>22</code>.</li>
+    <li><strong>Advanced SSH settings</strong> → <strong>Use private key</strong> → elige <code>kanban-key.pem</code>.</li>
+    <li><strong>OK</strong>. No pide contraseña.</li>
+  </ol>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:14-moba-sesion.png}}" alt="Configuración de sesión SSH en MobaXterm" loading="lazy"></button><figcaption>Sesión SSH con la clave privada.</figcaption></figure>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:15-moba-conectado.png}}" alt="Terminal conectada al servidor Ubuntu" loading="lazy"></button><figcaption>Conectado. El mensaje rojo de <code>xauth</code> es normal. <code>Usage of /</code> muestra el tamaño del disco: en esta captura quedó en 8 GiB (6,61 GB); con 20 GiB se ven cerca de 19 GB.</figcaption></figure>
+  <div class="verif"><b>✅ Verificar</b>
+    <pre><button class="copy" type="button">Copiar</button><code>docker --version &amp;&amp; docker compose version</code></pre>
+  </div>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:16-docker-version.png}}" alt="Versiones de Docker y Docker Compose" loading="lazy"></button><figcaption>Docker ya está instalado, gracias a los Datos de usuario.</figcaption></figure>
+</section>
+
+<section class="block" id="p7">
+  <div class="step-h"><span class="n">7</span><h2>Subir los archivos</h2></div>
+  <pre><button class="copy" type="button">Copiar</button><code>mkdir -p ~/kanban-deploy &amp;&amp; cd ~/kanban-deploy</code></pre>
+  <p>En el panel izquierdo entra a <code>kanban-deploy</code> y arrastra desde Windows <strong><code>docker-compose.yml</code></strong> y <strong><code>.env.example</code></strong>.</p>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:17-subir-archivos.png}}" alt="Arrastrando los dos archivos a MobaXterm" loading="lazy"></button><figcaption>Solo esos dos. <b>No</b> subas el <code>.env</code> de tu PC.</figcaption></figure>
+  <div class="verif"><b>✅ Verificar</b>
+    <pre><button class="copy" type="button">Copiar</button><code>ls -a</code></pre>
+  </div>
+  <details>
+    <summary>Contenido de docker-compose.yml</summary>
+    <div class="in"><pre><button class="copy" type="button">Copiar</button><code>{{FILE:docker-compose.yml}}</code></pre></div>
+  </details>
+  <details>
+    <summary>Contenido de .env.example</summary>
+    <div class="in"><pre><button class="copy" type="button">Copiar</button><code>{{FILE:.env.example}}</code></pre></div>
+  </details>
+</section>
+
+<section class="block" id="p8">
+  <div class="step-h"><span class="n">8</span><h2>Crear el .env</h2></div>
+  <pre><button class="copy" type="button">Copiar</button><code>cp .env.example .env &amp;&amp; nano .env</code></pre>
+  <p>Escribe <code>DOCKER_USER=crbarrales</code>, deja <code>TAG=1.0</code> y <code>PUERTO_WEB=80</code>, e inventa la clave de la base de datos (solo letras y números). Guarda con <strong>Ctrl+O</strong>, <strong>Enter</strong> y sal con <strong>Ctrl+X</strong>.</p>
+  <pre><button class="copy" type="button">Copiar</button><code>cat .env</code></pre>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:18-env.png}}" alt="Contenido del archivo env con datos de ejemplo" loading="lazy"></button><figcaption>Datos de ejemplo: <code>miclave</code> no es una clave real.</figcaption></figure>
+  <div class="note warn"><strong>Elígela antes de levantar</strong>La base se crea con esa clave en el primer arranque. Si la cambias después solo en el <code>.env</code>, el backend no podrá conectarse.</div>
+</section>
+
+<section class="block" id="p9">
+  <div class="step-h"><span class="n">9</span><h2>Levantar el Kanban</h2></div>
+  <pre><button class="copy" type="button">Copiar</button><code>docker compose up -d</code></pre>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:19-compose-up.png}}" alt="Descarga de las imágenes desde Docker Hub" loading="lazy"></button><figcaption>Descarga las tres imágenes: <code>frontend</code>, <code>backend</code> y <code>db</code>.</figcaption></figure>
+  <div class="verif"><b>✅ Verificar</b>
+    <pre><button class="copy" type="button">Copiar</button><code>docker compose ps
+docker images
+curl http://localhost/actuator/health</code></pre>
+    <p>Tres contenedores <em>Up</em> y <code>{"status":"UP"}</code>. Un <code>502</code> significa que Java todavía está arrancando: reintenta en 30 segundos.</p>
+  </div>
+  <p>Abre <strong><code>http://IP-PUBLICA</code></strong> en el navegador (con <code>http</code>, no <code>https</code>).</p>
+  <figure><button type="button" aria-label="Ampliar captura"><img src="{{IMG:20-tablero.png}}" alt="Tablero Kanban funcionando en AWS" loading="lazy"></button><figcaption>El Kanban en AWS. «No seguro» aparece porque no hay certificado HTTPS.</figcaption></figure>
+</section>
+
+<div class="part"><span class="pn">Parte 4</span><h2 class="pt">Cierre</h2><p>Que no quede nada gastando créditos.</p></div>
+
+<section class="block" id="p10">
+  <div class="step-h"><span class="n">10</span><h2>Eliminar todo</h2></div>
+  <div class="tw"><table>
+    <thead><tr><th>Acción</th><th>Qué pasa</th><th>Cuándo usarla</th></tr></thead>
+    <tbody>
+      <tr><td><b>Detener</b></td><td>Se conserva el disco (sigue costando, unos US$1,60 al mes con 20 GiB). La IP cambia al encender.</td><td>Vas a seguir otro día</td></tr>
+      <tr><td><b>Terminar</b></td><td>Borra servidor, disco y datos.</td><td>Terminó la práctica</td></tr>
+    </tbody>
+  </table></div>
+  <ul class="check">
+    <li><span>Instancia → <b>Estado de la instancia</b> → <b>Terminar instancia</b> → estado <em>Terminada</em>.</span></li>
+    <li><span><b>Volúmenes</b>: no debe quedar ninguno.</span></li>
+    <li><span><b>Direcciones IP elásticas</b>: no debe haber ninguna.</span></li>
+    <li><span><b>Pares de claves</b>: elimina <code>kanban-key</code> si no la vas a usar más, y borra el <code>.pem</code>.</span></li>
+  </ul>
+  <p>Referencia de consumo con el servidor encendido: unos US$0,02 por hora (instancia e IP pública).</p>
+</section>
+
+<section class="block" id="problemas">
+  <h2>Problemas comunes</h2>
+  <details><summary>MobaXterm no conecta (timeout)</summary><div class="in"><p>Cambió tu IP (otra red, por ejemplo el instituto). Edita la regla SSH y vuelve a elegir <b>Mi IP</b>. Algunas redes bloquean el puerto 22: pruébalo antes de la clase.</p></div></details>
+  <details><summary>docker: command not found</summary><div class="in"><p>El script todavía se está ejecutando; espera 2 minutos. Si sigue igual, revisa que sea Ubuntu y que hayas pegado el script completo.</p></div></details>
+  <details><summary>permission denied al usar docker</summary><div class="in"><p>Cierra la sesión (<code>exit</code>) y vuelve a conectarte.</p></div></details>
+  <details><summary>La página no carga</summary><div class="in"><p>Usa <code>http://</code>, confirma que HTTP esté en las reglas de entrada y revisa <code>docker compose ps</code>.</p></div></details>
+  <details><summary>El backend se reinicia</summary><div class="in"><p>Revisa <code>docker compose logs backend</code>. Lo habitual es una clave de base de datos cambiada después del primer arranque. En una práctica sin datos importantes: <code>docker compose down -v</code> y <code>docker compose up -d</code> (<code>-v</code> borra la base).</p></div></details>
+  <details><summary>no space left on device</summary><div class="in"><p>El disco quedó chico. En <b>Volúmenes</b> → <b>Modificar volumen</b> pon 20 GiB y luego ejecuta <code>sudo growpart /dev/nvme0n1 1</code> y <code>sudo resize2fs /dev/nvme0n1p1</code>.</p></div></details>
+</section>
+
+<footer>Capturas tomadas durante un despliegue real el 8 y 9 de diciembre de 2026, con la consola de AWS en español. La eliminación (paso 10) no tiene capturas.</footer>
+</main>
+</div>
+</div>
+
+<dialog class="zoom" id="zoom"><img alt="" id="zoomImg"></dialog>
+
+<script>
+(function(){
+  var dlg=document.getElementById('zoom'),zi=document.getElementById('zoomImg');
+  document.querySelectorAll('figure button').forEach(function(b){
+    b.addEventListener('click',function(){
+      var im=b.querySelector('img');zi.src=im.src;zi.alt=im.alt;
+      if(dlg.showModal){dlg.showModal();}
+    });
+  });
+  dlg.addEventListener('click',function(){dlg.close();});
+  document.querySelectorAll('button.copy').forEach(function(b){
+    b.addEventListener('click',function(){
+      var code=b.parentNode.querySelector('code');var t=code.innerText;
+      var done=function(){var o=b.textContent;b.textContent='Copiado';setTimeout(function(){b.textContent=o;},1400);};
+      try{navigator.clipboard.writeText(t).then(done,function(){var r=document.createRange();r.selectNodeContents(code);var s=getSelection();s.removeAllRanges();s.addRange(r);});}
+      catch(e){var r=document.createRange();r.selectNodeContents(code);var s=getSelection();s.removeAllRanges();s.addRange(r);}
+    });
+  });
+})();
+</script>
+
+</body>
+</html>
